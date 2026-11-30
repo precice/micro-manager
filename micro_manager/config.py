@@ -2,16 +2,50 @@
 Class Config provides functionality to read a JSON file and pass the values to the Micro Manager.
 """
 
+import difflib
 import json
 import logging
 import os
 import importlib.metadata
 import string
 from collections import defaultdict
-from typing import Optional, Type, List, Dict, Any, Callable, Hashable
+from typing import Optional, Type, List, Dict, Any, Callable, Hashable, Set
 import inspect
 from preciceadapterschema import validate  # type: ignore[import-untyped]
 from .tools.logging_wrapper import Logger
+
+
+class ConfigurationError(ValueError):
+    """Raised when the JSON configuration file is missing, malformed, or invalid."""
+
+
+_TOP_LEVEL_COUPLED_KEYS = {
+    "participant_name",
+    "precice_config_file_path",
+    "interfaces",
+    "micro_manager",
+}
+_TOP_LEVEL_COUPLED_REQUIRED_KEYS = {
+    "precice_config_file_path",
+    "interfaces",
+    "micro_manager",
+}
+_TOP_LEVEL_SNAPSHOT_KEYS = {"micro_manager"}
+
+_BASE_MICRO_MANAGER_KEYS = {
+    "micro_file_names",
+    "micro_stateless_flags",
+    "output_directory",
+    "memory_usage_output_type",
+    "memory_usage_output_n",
+    "simulation_params",
+    "tasking",
+}
+_SNAPSHOT_MICRO_MANAGER_KEYS = _BASE_MICRO_MANAGER_KEYS | {
+    "coupling_params",
+    "snapshot_params",
+}
+_REQUIRED_MICRO_MANAGER_KEYS = {"micro_file_names", "simulation_params"}
 
 
 class ConfigDSL:
@@ -198,6 +232,12 @@ class ConfigDSL:
                 raise RuntimeError("Wrong data type")
             if options is not None and current_element not in options:
                 raise RuntimeError("Wrong option")
+        except KeyError as e:
+            self.handle_fmt_error(fmt_error or "", e, kwargs)
+            path = ".".join(str(k) for k in self._access_queue)
+            raise ConfigurationError(
+                f"Missing required configuration key '{self._access_queue[-1]}' at '{path}'."
+            ) from e
         except BaseException as e:
             self.handle_fmt_error(fmt_error or "", e, kwargs)
             raise e
@@ -508,6 +548,78 @@ class Config:
         assert self._data is not None
         return ConfigDSL(self._data, self._logger)
 
+    def _fail(self, message: str) -> None:
+        """Logs an error message and raises ConfigurationError."""
+        self._logger.log_error(message)
+        raise ConfigurationError(message)
+
+    def _load_json(self, config_file_name: str) -> None:
+        """Loads and parses the JSON configuration file into self._data."""
+        self._logger.log_info_rank_zero(
+            f"Micro Manager version: {importlib.metadata.version('micro-manager-precice')}"
+        )
+        path = os.path.join(self._base_dir, os.path.basename(config_file_name))
+        try:
+            with open(path, "r") as read_file:
+                data = json.load(read_file)
+        except FileNotFoundError as exc:
+            self._fail(f"Configuration file not found: {path}")
+            raise exc  # unreachable, satisfies type checkers
+        except json.JSONDecodeError as exc:
+            self._fail(f"Invalid JSON in configuration file '{path}': {exc}")
+            raise exc
+
+        if not isinstance(data, dict):
+            self._fail(
+                f"Invalid configuration in '{path}': top-level JSON value must be an object."
+            )
+
+        self._data = data
+        self._logger.log_info_rank_zero(f"Reading JSON configuration file: {path}")
+
+    @staticmethod
+    def _format_unrecognized_keys(
+        unexpected: List[str], allowed: List[str], location: str
+    ) -> str:
+        """Formats unrecognized configuration keys with close-match suggestions."""
+        suggestions = []
+        for key in unexpected:
+            matches = difflib.get_close_matches(key, allowed, n=1)
+            if matches:
+                suggestions.append(f"'{key}' (did you mean '{matches[0]}'?)")
+            else:
+                suggestions.append(f"'{key}'")
+        return (
+            f"Unrecognized configuration key(s) at '{location}': "
+            f"{', '.join(suggestions)}. Allowed keys: {', '.join(allowed)}."
+        )
+
+    def _validate_keys(
+        self,
+        mapping: Any,
+        allowed_keys: Set[str],
+        required_keys: Set[str],
+        location: str,
+    ) -> None:
+        """Validates allowed and required keys for a JSON object section."""
+        if not isinstance(mapping, dict):
+            self._fail(
+                f"Invalid configuration at '{location}': expected a JSON object."
+            )
+            return
+
+        extra = sorted(set(mapping.keys()) - allowed_keys)
+        if extra:
+            self._fail(
+                self._format_unrecognized_keys(extra, sorted(allowed_keys), location)
+            )
+
+        missing = sorted(required_keys - set(mapping.keys()))
+        if missing:
+            self._fail(
+                f"Missing required configuration key(s) at '{location}': {', '.join(missing)}."
+            )
+
     def _read_json_base(self, config_file_name: str):
         """
         Reads JSON configuration file.
@@ -517,14 +629,8 @@ class Config:
         config_file_name : string
             Path to the JSON configuration file
         """
-        self._logger.log_info_rank_zero(
-            f"Micro Manager version: {importlib.metadata.version('micro-manager-precice')}"
-        )
-        path = os.path.join(self._base_dir, os.path.basename(config_file_name))
-        with open(path, "r") as read_file:
-            self._data = json.load(read_file)
-
-        self._logger.log_info_rank_zero(f"Reading JSON configuration file: {path}")
+        if self._data is None:
+            self._load_json(config_file_name)
 
         # ======================================================
         #                  Micro Manager Base
@@ -533,7 +639,7 @@ class Config:
         # convert paths to python-importable paths
         file_names = self.json["micro_manager"]["micro_file_names"].get_or_raise(
             "Micro simulation file name: {data}",
-            "'micro_file_name' must be specified!",
+            "'micro_file_names' must be specified!",
             list,
         )
         self.micro_file_names.set = [
@@ -652,6 +758,21 @@ class Config:
         Reads Micro Manager relevant information from JSON configuration file
         and saves the data to the respective instance attributes.
         """
+        self._load_json(self._config_file_name)
+        self._validate_keys(
+            self._data,
+            _TOP_LEVEL_COUPLED_KEYS,
+            _TOP_LEVEL_COUPLED_REQUIRED_KEYS,
+            "root",
+        )
+        assert self._data is not None
+        self._validate_keys(
+            self._data["micro_manager"],
+            _BASE_MICRO_MANAGER_KEYS,
+            _REQUIRED_MICRO_MANAGER_KEYS,
+            "micro_manager",
+        )
+
         self._read_json_base(self._config_file_name)
 
         validate(self._data)
@@ -1005,10 +1126,22 @@ class Config:
         """
         Reads Snapshot relevant information from JSON configuration file
         """
-        self._read_json_base(self._config_file_name)  # Read base information
-        self._logger.log_info_rank_zero(
-            f"Reading JSON configuration file: {self._config_file_name}"
+        self._load_json(self._config_file_name)
+        self._validate_keys(
+            self._data,
+            _TOP_LEVEL_SNAPSHOT_KEYS,
+            _TOP_LEVEL_SNAPSHOT_KEYS,
+            "root",
         )
+        assert self._data is not None
+        self._validate_keys(
+            self._data["micro_manager"],
+            _SNAPSHOT_MICRO_MANAGER_KEYS,
+            _REQUIRED_MICRO_MANAGER_KEYS,
+            "micro_manager",
+        )
+
+        self._read_json_base(self._config_file_name)  # Read base information
         self._logger.log_info_rank_zero("Micro Manager is running in snapshot mode.")
         self.parameter_file_name.set = os.path.join(
             self._base_dir,

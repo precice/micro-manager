@@ -1,9 +1,13 @@
+import json
+import os
+import tempfile
 from unittest import TestCase
 from unittest.mock import MagicMock
 
 import numpy as np
 
 import micro_manager
+from micro_manager.config import ConfigurationError
 from micro_manager.simulation_container import SimulationContainer
 
 
@@ -176,6 +180,95 @@ class TestFunctionCalls(TestCase):
             config.write_data_names(),
             ["Micro-Output", "Rank-Of-Sim", "Model-Resolution"],
         )
+
+    def test_invalid_config_raises_clear_errors(self):
+        """Test that unknown or missing top-level and micro_manager keys raise ConfigurationError."""
+        valid_config = {
+            "participant_name": "Micro-Manager",
+            "precice_config_file_path": "dummy-config.xml",
+            "interfaces": [
+                {
+                    "mesh_name": "Macro-Mesh",
+                    "read_data": [{"name": "Macro-Input"}],
+                    "write_data": [{"name": "Micro-Output"}],
+                }
+            ],
+            "micro_manager": {
+                "micro_file_names": ["test_micro_manager"],
+                "simulation_params": {
+                    "micro_dt": 0.1,
+                    "macro_domain_bounds": [0.0, 1.0, 0.0, 1.0],
+                },
+            },
+        }
+
+        cases = [
+            (
+                {"micro_file": "python/micro.py"},
+                ["Unrecognized configuration key(s) at 'root'"],
+            ),
+            (
+                {
+                    **valid_config,
+                    "micro_manager": {
+                        **valid_config["micro_manager"],
+                        "micro_file": ["test_micro_manager"],
+                    },
+                },
+                [
+                    "Unrecognized configuration key(s) at 'micro_manager'",
+                    "did you mean 'micro_file_names'?",
+                ],
+            ),
+            (
+                {
+                    **valid_config,
+                    "micro_manager": {
+                        "simulation_params": valid_config["micro_manager"][
+                            "simulation_params"
+                        ]
+                    },
+                },
+                [
+                    "Missing required configuration key(s) at 'micro_manager'",
+                    "micro_file_names",
+                ],
+            ),
+            (
+                {
+                    **valid_config,
+                    "micro_manager": {
+                        "micro_file_names": ["test_micro_manager"],
+                    },
+                },
+                [
+                    "Missing required configuration key(s) at 'micro_manager'",
+                    "simulation_params",
+                ],
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for idx, (payload, expected_substrings) in enumerate(cases):
+                path = os.path.join(tmpdir, f"bad_{idx}.json")
+                with open(path, "w") as handle:
+                    json.dump(payload, handle)
+                config = micro_manager.Config(path)
+                logger = MagicMock()
+                config.set_logger(logger)
+                with self.assertRaises(ConfigurationError) as ctx:
+                    config.read_json_micro_manager()
+                for substr in expected_substrings:
+                    self.assertIn(substr, str(ctx.exception))
+                logger.log_error.assert_called()
+
+            valid_path = os.path.join(tmpdir, "valid.json")
+            with open(valid_path, "w") as handle:
+                json.dump(valid_config, handle)
+            config = micro_manager.Config(valid_path)
+            config.set_logger(MagicMock())
+            config.read_json_micro_manager()
+            self.assertListEqual(config.micro_file_names(), ["test_micro_manager"])
 
 
 if __name__ == "__main__":

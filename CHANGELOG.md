@@ -3,6 +3,7 @@
 ## latest
 
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
+- Report clear error messages for unrecognized or missing top-level and `micro_manager` configuration keys. [#268](https://github.com/precice/micro-manager/issues/268)
 
 ## v0.12.0
 
