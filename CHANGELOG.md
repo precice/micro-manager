@@ -2,6 +2,7 @@
 
 ## latest
 
+- Fixed RBF basis functions `c0`, `c2`, `c4` and `c6` not being zero outside of their support radius. [#330](https://github.com/precice/micro-manager/pull/330)
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
 
 ## v0.12.0
