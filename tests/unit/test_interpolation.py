@@ -789,6 +789,29 @@ class TestRBF(TestCase):
         internal_config = RBF.load_config(rbf_input_config)
         self._rbf.configure(internal_config)
 
+    def test_compact_support(self):
+        r = np.array([0.0, 0.5, 1.0, 1.5, 2.0, 3.0])
+        for basis in (RBF.basis_c0, RBF.basis_c2, RBF.basis_c4, RBF.basis_c6):
+            with self.subTest(basis=basis.__name__):
+                phi = basis(r)
+                self.assertEqual(phi[0], 1.0)
+                self.assertGreater(phi[1], 0.0)
+                np.testing.assert_array_equal(phi[2:], 0.0)
+
+    def test_interpolant_stays_bounded(self):
+        # points in [-1, 1]^3 can be further apart than the support radius of 1
+        rng = np.random.default_rng(0)
+        x = rng.uniform(-1.0, 1.0, (50, 3))
+        xq = rng.uniform(-0.8, 0.8, (200, 3))
+        f = np.sin(3.0 * x.sum(axis=1)).reshape(-1, 1)
+
+        interp = self._rbf.compute_rbf_interpolant(x, f)
+        _, fq = self._rbf.evaluate_rbf_interpolant(interp, xq)
+        _, fx = self._rbf.evaluate_rbf_interpolant(interp, x)
+
+        np.testing.assert_allclose(fx, f, atol=1e-10)
+        self.assertLess(np.abs(fq).max(), 2.0)
+
     @unittest.skipUnless(
         MPI.COMM_WORLD.Get_size() == 2, "This test only works with 2 ranks."
     )
