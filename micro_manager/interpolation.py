@@ -702,26 +702,28 @@ class RBF(Interpolator):
     # ================================
     #        BASIS FUNCTIONS
     # ================================
+    # c0, c2, c4 and c6 have compact support: they have to be zero for r > 1.
+    # 1 - r is clipped before taking the power, as even powers of it are positive again.
     @staticmethod
     def basis_c0(r):
-        return np.maximum(0.0, np.power(1.0 - r, 2))
+        return np.power(np.maximum(0.0, 1.0 - r), 2)
 
     @staticmethod
     def basis_c2(r):
-        return np.maximum(0.0, np.power(1.0 - r, 4) * (4.0 * r + 1))
+        return np.power(np.maximum(0.0, 1.0 - r), 4) * (4.0 * r + 1)
 
     @staticmethod
     def basis_c4(r):
-        return np.maximum(
-            0.0, np.power(1.0 - r, 6) * (35.0 * np.power(r, 2) + 18.0 * r + 3.0) / 3.0
+        return (
+            np.power(np.maximum(0.0, 1.0 - r), 6)
+            * (35.0 * np.power(r, 2) + 18.0 * r + 3.0)
+            / 3.0
         )
 
     @staticmethod
     def basis_c6(r):
-        return np.maximum(
-            0.0,
-            np.power(1.0 - r, 8)
-            * (32.0 * np.power(r, 3) + 25.0 * np.power(r, 2) + 8.0 * r + 1.0),
+        return np.power(np.maximum(0.0, 1.0 - r), 8) * (
+            32.0 * np.power(r, 3) + 25.0 * np.power(r, 2) + 8.0 * r + 1.0
         )
 
     @staticmethod
