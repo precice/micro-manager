@@ -193,7 +193,7 @@ class TestNonUniformDomainDecomposition(TestCase):
         mesh_bounds = domain_decomposer.get_mesh_bounds()
 
         self.assertTrue(
-            np.allclose(mesh_bounds, [0.756153, 1.0, 0.0, 0.019664], atol=1e-5)
+            np.allclose(mesh_bounds, [0.756153, 1.0, 0.0, 1.0 / 128.0], atol=1e-5)
         )
 
         # In a 16 x 8 grid, rank 112 is in the lower right corner.
@@ -206,8 +206,28 @@ class TestNonUniformDomainDecomposition(TestCase):
         mesh_bounds = domain_decomposer.get_mesh_bounds()
 
         self.assertTrue(
-            np.allclose(mesh_bounds, [0.0, 1.0 / 256.0, 0.364631, 0.5], atol=1e-5)
+            np.allclose(mesh_bounds, [0.0, 1.0 / 256.0, 0.312602, 0.5], atol=1e-5)
         )
+
+    def test_nonuniform_minimum_size_only_affects_own_axis(self):
+        """
+        Check that a minimum access region size in x does not change the widths in y,
+        which still double from one rank to the next.
+        """
+        self._configuration_mock.decomposition_type.return_value = "nonuniform"
+        self._configuration_mock.macro_domain_bounds.return_value = [0, 1, 0, 1]
+        self._configuration_mock.ranks_per_axis.return_value = [2, 2]
+        self._configuration_mock.minimum_access_region_size.return_value = [0.4, 0.1]
+
+        mpi = MagicMock()
+        mpi.rank = 0
+        mpi.size = 4
+        domain_decomposer = NonUniformGridDecomp(
+            self._configuration_mock, mpi, MagicMock()
+        )
+        mesh_bounds = domain_decomposer.get_mesh_bounds()
+
+        self.assertTrue(np.allclose(mesh_bounds, [0.0, 0.4, 0.0, 1.0 / 3.0]))
 
     def test_nonuniform_rank1_out_of_4_3d(self):
         """
