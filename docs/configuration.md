@@ -90,6 +90,8 @@ The snippets below show only the relevant `simulation_params` section; in the fu
 
 The total number of partitions ranks in the `decomposition` list should be the same as the number of ranks in the `mpirun` or `mpiexec` command.
 
+If the Micro Manager is run in serial, do not set `decomposition` or `decomposition_type`. Setting either of them in a serial run raises an error.
+
 Non-uniform domain decomposition is based on a geometric progression.
 
 ### Adding diagnostics in the preCICE XML configuration

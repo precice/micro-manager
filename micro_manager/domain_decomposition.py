@@ -427,6 +427,12 @@ def create_domain_decomposer(
         decomposition object
     """
     if not mpi.is_parallel():
+        if config.is_decomposition_configured():
+            raise ValueError(
+                "The Micro Manager is run in serial, but a domain decomposition is configured. "
+                'Remove "decomposition" and "decomposition_type" from the configuration, '
+                "or run the Micro Manager in parallel."
+            )
         return NoOpDecomp(config, mpi, log)
 
     decomp_type = config.decomposition_type()
