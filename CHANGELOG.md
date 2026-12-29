@@ -2,6 +2,7 @@
 
 ## latest
 
+- Raised an error if `decomposition` or `decomposition_type` is set in a serial run, and corrected the log message for a missing `decomposition_type`. [#249](https://github.com/precice/micro-manager/issues/249) **Breaking change**
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
 
 ## v0.12.0

@@ -722,10 +722,16 @@ class Config:
         ].get_with_default(
             "uniform",
             "Domain decomposition type: {data}",
-            "Domain decomposition is not specified, so the Micro Manager will expect to be run in serial.",
+            "Domain decomposition type is not specified. If run in parallel, uniform decomposition is used.",
             str,
             ["uniform", "nonuniform"],
         )
+
+        self.is_decomposition_configured.set = any(
+            self.json["micro_manager"]["simulation_params"][key].exists()
+            for key in ("decomposition", "decomposition_type")
+        )
+
         self.minimum_access_region_size.set = []
         if self.decomposition_type() == "nonuniform":
             self.minimum_access_region_size.set = self.json["micro_manager"][
@@ -1164,6 +1170,18 @@ class Config:
         -------
         decomposition_type : str
             Type of domain decomposition, can be either "uniform" or "non-uniform".
+        """
+        pass
+
+    @config_entry
+    def is_decomposition_configured(self) -> bool:
+        """
+        Check if the user has set the domain decomposition or its type.
+
+        Returns
+        -------
+        is_decomposition_configured : bool
+            True if "decomposition" or "decomposition_type" is in the configuration file, False otherwise.
         """
         pass
 
