@@ -350,8 +350,9 @@ class NonUniformGridDecomp(GridDecomp):
         rank_in_axis: List[int] = self._calc_rank_in_axis()
 
         mesh_bounds = []
-        multiplier = 2  # factor by which the local mesh bounds increase in each rank. 2 means geometric progression.
         for d in range(self._dims):
+            # factor by which the local mesh bounds increase in each rank. 2 means geometric progression.
+            multiplier = 2
             macro_bounds_diff = abs(
                 self._macro_bounds[d * 2 + 1] - self._macro_bounds[d * 2]
             )
