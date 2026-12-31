@@ -2,6 +2,7 @@
 
 ## latest
 
+- Fixed failing snapshot computation when the first micro simulation of a rank crashes or when any micro simulation crashes in a parallel run. [#333](https://github.com/precice/micro-manager/pull/333)
 - Fixed the growth factor of the non-uniform domain decomposition for the axes after one with a minimum access region size. [#331](https://github.com/precice/micro-manager/pull/331)
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
 
