@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import os
+import tempfile
 import h5py
 
 from micro_manager.snapshot.dataset import ReadWriteHDF
@@ -87,6 +88,70 @@ class TestHDFFunctionalities(TestCase):
 
         output.close()
         os.remove(os.path.join(dir_name, "snapshot_data.hdf5"))
+
+    def test_collect_output_files_with_crashed_snapshots(self):
+        """
+        Test if output files are merged correctly if some snapshots crashed.
+        """
+        # One entry per rank, None marks a crashed simulation
+        cases = {
+            "later snapshots": [[0.0, None, 2.0], [3.0, None]],
+            "first snapshot": [[None, 1.0], [2.0, 3.0]],
+            "all snapshots of first rank": [[None, None], [2.0, 3.0]],
+        }
+        for name, ranks in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as dir_name:
+                files = []
+                for rank, outputs in enumerate(ranks):
+                    files.append("output_{}.hdf5".format(rank))
+                    file_path = os.path.join(dir_name, files[-1])
+                    offset = sum(len(r) for r in ranks[:rank])
+                    data_manager = ReadWriteHDF(MagicMock())
+                    for i, output in enumerate(outputs):
+                        data_manager.write_output_to_hdf(
+                            file_path,
+                            {"Macro-Scalar-Data": offset + i},
+                            None if output is None else {"Micro-Scalar-Data": output},
+                            i,
+                            len(outputs),
+                        )
+                    crashed = [i for i, out in enumerate(outputs) if out is None]
+                    if crashed:
+                        data_manager.write_crashed_snapshots(file_path, crashed)
+
+                expected = [output for outputs in ranks for output in outputs]
+                ReadWriteHDF(MagicMock()).collect_output_files(
+                    dir_name, files, len(expected), "snapshot_data.hdf5"
+                )
+
+                with h5py.File(os.path.join(dir_name, "snapshot_data.hdf5"), "r") as f:
+                    self.assertEqual(f.attrs["status"], "finished")
+                    self.assertListEqual(
+                        f["crashed_snapshots"][:].tolist(),
+                        [i for i, out in enumerate(expected) if out is None],
+                    )
+                    np.testing.assert_array_equal(
+                        f["Macro-Scalar-Data"][:], np.arange(len(expected))
+                    )
+                    np.testing.assert_array_equal(
+                        f["Micro-Scalar-Data"][:], np.array(expected, dtype=float)
+                    )
+
+    def test_first_simulation_crashes(self):
+        """
+        Test if micro data can be written after the first simulation crashed.
+        """
+        with tempfile.TemporaryDirectory() as dir_name:
+            file_path = os.path.join(dir_name, "write_output.hdf5")
+            data_manager = ReadWriteHDF(MagicMock())
+            macro_data = {"Macro-Scalar-Data": 1}
+            micro_data = {"Micro-Vector-Data": np.array([1, 2])}
+            data_manager.write_output_to_hdf(file_path, macro_data, None, 0, 2)
+            data_manager.write_output_to_hdf(file_path, macro_data, micro_data, 1, 2)
+
+            with h5py.File(file_path, "r") as f:
+                self.assertTrue(np.all(np.isnan(f["Micro-Vector-Data"][0])))
+                self.assertListEqual(f["Micro-Vector-Data"][1].tolist(), [1, 2])
 
     def test_simulation_output_to_hdf(self):
         """

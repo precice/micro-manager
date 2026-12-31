@@ -15,7 +15,6 @@ except ImportError:
 class ReadWriteHDF:
     def __init__(self, logger) -> None:
         self._logger = logger
-        self._has_datasets = False
 
     def create_file(self, file_path: str) -> None:
         """
@@ -62,35 +61,34 @@ class ReadWriteHDF:
             metadata.version("micro-manager-precice")
         )
         main_file.attrs["date"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        # Create datasets in output file
-        with h5py.File(os.path.join(dir_name, file_list[0]), "r") as parameter_file:
-            for key in parameter_file.keys():
-                if not key == "crashed_snapshots":
-                    current_data = parameter_file[key][0]
-                    main_file.create_dataset(
-                        key,
-                        shape=(database_length, *current_data.shape),
-                        chunks=(1, *current_data.shape),
-                        fillvalue=np.nan,
-                    )
         # Loop over files
         crashed_snapshots = []
         outer_position = 0
         for file in file_list:
             parameter_file = h5py.File(os.path.join(dir_name, file), "r")
+            # Convert local indices of crashed snapshots to global indices
+            if "crashed_snapshots" in parameter_file:
+                crashed_snapshots.extend(
+                    outer_position + parameter_file["crashed_snapshots"][:]
+                )
             # Add all data sets to the main file.
+            inner_position = outer_position
             for key in parameter_file.keys():
+                if key == "crashed_snapshots":
+                    continue
+                # A file has no micro data if all its simulations crashed, so
+                # data sets are created when they are first found in any file
+                if key not in main_file:
+                    data_shape = parameter_file[key].shape[1:]
+                    main_file.create_dataset(
+                        key,
+                        shape=(database_length, *data_shape),
+                        chunks=(1, *data_shape),
+                        fillvalue=np.nan,
+                    )
                 inner_position = outer_position
                 for chunk in parameter_file[key].iter_chunks():
-                    current_data = parameter_file[key][chunk]
-                    # If the key is "crashed_snapshots" add the indices to the list of crashed snapshots
-                    # Otherwise write the data to the main file
-                    if key == "crashed_snapshots":
-                        crashed_snapshots.extend(
-                            inner_position + parameter_file[key][:]
-                        )
-                    else:
-                        main_file[key][inner_position] = current_data
+                    main_file[key][inner_position] = parameter_file[key][chunk]
                     inner_position += 1
             outer_position = inner_position
             parameter_file.close()
@@ -134,9 +132,10 @@ class ReadWriteHDF:
         else:
             input_data = macro_data | micro_data
 
-        #  If the datasets are not created yet, create them
-        if not self._has_datasets:
-            for key in input_data.keys():
+        # Create datasets which do not exist yet. The micro data is missing until
+        # the first simulation which does not crash.
+        for key in input_data.keys():
+            if key not in parameter_file:
                 current_data = np.asarray(input_data[key])
                 parameter_file.create_dataset(
                     key,
@@ -145,7 +144,6 @@ class ReadWriteHDF:
                     fillvalue=np.nan,
                     dtype="f4",
                 )
-            self._has_datasets = True
 
         # Iterate over macro and micro data sets and write current simulation data to the file
         for key in input_data.keys():
