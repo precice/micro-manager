@@ -71,6 +71,15 @@ class TestFunctionCalls(TestCase):
         )
         self.assertEqual(manager._micro_n_out, 10)
 
+    def test_missing_model_fails_before_coupling(self):
+        manager = micro_manager.MicroManagerCoupling("micro-manager-config.json")
+        manager._config.micro_file_names.set = ["missing_micro_model"]
+        manager._coupling.initialize = MagicMock()
+
+        with self.assertRaisesRegex(RuntimeError, "Not all models were loaded"):
+            manager.initialize()
+        manager._coupling.initialize.assert_not_called()
+
     def test_initialization(self):
         """
         Test if the initialize function of the MicroManager class initializes member variables to correct values
