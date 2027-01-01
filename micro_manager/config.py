@@ -711,7 +711,7 @@ class Config:
         self.ranks_per_axis.set = self.json["micro_manager"]["simulation_params"][
             "decomposition"
         ].get_with_default(
-            [1, 1, 1],
+            [1] * (len(self.macro_domain_bounds()) // 2),
             "Axis-wise domain decomposition: {data}",
             "Domain decomposition is not specified, so the Micro Manager will expect to be run in serial.",
             list,
