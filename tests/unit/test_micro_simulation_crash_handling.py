@@ -1,11 +1,14 @@
 from unittest import TestCase
+from unittest.mock import MagicMock
 
 import numpy as np
 
 import micro_manager
 from micro_manager.adaptivity.adaptivity import NoOpAdaptivity
+from micro_manager.crash_handler import CrashHandler
 from micro_manager.simulation_container import SimulationContainer
 from micro_manager.interpolation import Interpolator
+from micro_manager.tools.mpi_handler import MPIHandler
 
 
 class MicroSimulation:
@@ -149,6 +152,29 @@ class TestSimulationCrashHandling(TestCase):
             data_associated["Micro-Vector-Data"].tolist(),
             expected_crash_vector_data.tolist(),
         )
+
+    def test_crash_handling_on_empty_rank(self):
+        """
+        Test that a rank without micro simulations does not exit when crash interpolation is on.
+        """
+        config = MagicMock()
+        config.interpolation_configs = MagicMock(
+            return_value=[{"type": "KNN", "id": "crash", "k": 3}]
+        )
+        config.crashed_sim_interpolation_id = MagicMock(return_value="crash")
+        config.enable_crashed_sim_interpolation = MagicMock(return_value=True)
+
+        mpi = MPIHandler()
+        Interpolator.initialize(config, MagicMock(), mpi)
+        container = SimulationContainer(mpi)
+        container.initialize(4, 0, [], [])
+        crash_handler = CrashHandler(MagicMock(), mpi, container)
+        crash_handler.initialize(config)
+
+        sim_outputs = []
+        # Calls sys.exit() if the empty rank is mistaken for a rank with crashed simulations
+        crash_handler.interpolate_outputs([], set(), [], sim_outputs)
+        self.assertListEqual([], sim_outputs)
 
 
 if __name__ == "__main__":

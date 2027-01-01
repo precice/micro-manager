@@ -53,6 +53,15 @@ jobs:
           mpiexec -n 2 --allow-run-as-root micro-manager-precice micro-manager-config-global-adaptivity-lazy-init-parallel.json &
           python3 unit_cube.py 2
 
+      - name: Run integration test with local adaptivity and one rank without micro simulations
+        timeout-minutes: 3
+        working-directory: micro-manager
+        run: |
+          . .venv/bin/activate
+          cd tests/integration/test_unit_cube/
+          mpiexec -n 3 --oversubscribe --allow-run-as-root micro-manager-precice micro-manager-config-local-adaptivity-empty-rank.json &
+          python3 unit_cube.py 2
+
   unit_tests:
     name: Unit
     runs-on: ubuntu-latest

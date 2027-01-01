@@ -14,7 +14,7 @@ from micro_manager.adaptivity.adaptivity_interface import AdaptivityInterface
 from micro_manager.interpolation import Interpolator
 from micro_manager.tools.profiling import Profiler
 from micro_manager.tools.logging_wrapper import Logger
-from micro_manager.tools.mpi_handler import MPIHandler
+from micro_manager.tools.mpi_handler import MPIHandler, MPI
 
 import numpy as np
 
@@ -430,6 +430,7 @@ class AdaptivityCalculator(AdaptivityInterface, ABC):
         self,
         micro_input: List[Dict[str, Any]],
         micro_sims_output: List[Dict[str, Any]],
+        comm: Optional[MPI.Comm] = None,
     ) -> None:
         """
         Interpolates the micro output based on the available inputs and outputs using the selected
@@ -448,7 +449,12 @@ class AdaptivityCalculator(AdaptivityInterface, ABC):
 
         micro_sims_output : List[Dict[str, Any]]
             List of all local micro simulation outputs. (current state)
+
+        comm : Optional[MPI.Comm]
+            Communicator of the ranks which take part in the interpolation. By default, all ranks.
         """
+        comm = self._mpi.comm if comm is None else comm
+
         targets = []
         for _, target_args in self._mappings:
             targets.extend(target_args)
@@ -463,14 +469,14 @@ class AdaptivityCalculator(AdaptivityInterface, ABC):
         # len(micro_sims_output) can be 0 on those ranks. Gather the local counts
         # from every rank so we can identify one rank that actually has data and
         # can safely index into micro_input[-1] / micro_sims_output[-1] below.
-        rank_input_counts = self._mpi.comm.allgather(len(micro_input))
-        rank_output_counts = self._mpi.comm.allgather(len(micro_sims_output))
+        rank_input_counts = comm.allgather(len(micro_input))
+        rank_output_counts = comm.allgather(len(micro_sims_output))
         input_handler_rank = [r for r, c in enumerate(rank_input_counts) if c > 0][0]
         output_handler_rank = [r for r, c in enumerate(rank_output_counts) if c > 0][0]
 
         # Only the chosen "handler" rank computes the arg sizes (by inspecting the
         # shape/type of one sample entry), since it is guaranteed to have data.
-        if self._mpi.rank == input_handler_rank:
+        if comm.Get_rank() == input_handler_rank:
             for name, value in micro_input[-1].items():
                 arg_sizes[name] = (
                     1
@@ -478,18 +484,18 @@ class AdaptivityCalculator(AdaptivityInterface, ABC):
                     else len(value)
                 )
         # Broadcast the computed sizes so every rank ends up with the same arg_sizes.
-        arg_sizes = self._mpi.comm.bcast(arg_sizes, root=input_handler_rank)
+        arg_sizes = comm.bcast(arg_sizes, root=input_handler_rank)
 
         # Repeat the same handler-rank-computes/broadcast pattern for the output
         # fields, merging their sizes into the same arg_sizes dict.
-        if self._mpi.rank == output_handler_rank:
+        if comm.Get_rank() == output_handler_rank:
             for name, value in micro_sims_output[-1].items():
                 arg_sizes[name] = (
                     1
                     if type(value) != np.ndarray and type(value) != list
                     else len(value)
                 )
-        arg_sizes = self._mpi.comm.bcast(arg_sizes, root=output_handler_rank)
+        arg_sizes = comm.bcast(arg_sizes, root=output_handler_rank)
 
         # create interpolation data structures
         n_points = len(active_lids)

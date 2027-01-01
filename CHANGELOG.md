@@ -2,6 +2,7 @@
 
 ## latest
 
+- Fixed local adaptivity and crash interpolation for ranks without micro simulations. [#44](https://github.com/precice/micro-manager/issues/44)
 - Fixed the growth factor of the non-uniform domain decomposition for the axes after one with a minimum access region size. [#331](https://github.com/precice/micro-manager/pull/331)
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
 
