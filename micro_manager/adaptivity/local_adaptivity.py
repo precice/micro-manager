@@ -94,7 +94,9 @@ class LocalAdaptivityCalculator(AdaptivityCalculator):
                 )
 
         self._update_similarity_dists(dt, self._data_for_adaptivity)
-        self._max_similarity_dist_local = np.amax(self._similarity_dists)
+        # The initial value is for ranks without micro simulations, where the matrix is empty.
+        # Similarity distances are never negative, so it does not affect the other ranks.
+        self._max_similarity_dist_local = np.amax(self._similarity_dists, initial=0.0)
         # Gather maximum similarity distance from every rank, and use the global maximum distance
         self._max_similarity_dist = self._mpi.comm.allreduce(
             self._max_similarity_dist_local, op=MPI.MAX
@@ -202,7 +204,9 @@ class LocalAdaptivityCalculator(AdaptivityCalculator):
         if self._interp_min is not None and num_active <= self._interp_min:
             return micro_sims_output
 
-        self._interpolate_output(micro_input, micro_sims_output)
+        # Ranks without inactive simulations return before this point, so the interpolation
+        # must not wait for other ranks.
+        self._interpolate_output(micro_input, micro_sims_output, comm=MPI.COMM_SELF)
 
         return micro_sims_output
 

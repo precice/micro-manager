@@ -7,6 +7,8 @@ from micro_manager.simulation_container import SimulationContainer
 from micro_manager.tools.mpi_handler import MPIHandler, MPI
 from micro_manager.micro_simulation import create_simulation_class
 from micro_manager.adaptivity.global_adaptivity import GlobalAdaptivityCalculator
+from micro_manager.adaptivity.local_adaptivity import LocalAdaptivityCalculator
+from micro_manager.interpolation import Interpolator
 
 
 class MicroSimulation:
@@ -265,3 +267,112 @@ class TestGlobalAdaptivity(TestCase):
 
         actual_ranks_of_sims = container.get_ranks_of_sims()
         self.assertDictEqual(expected_ranks_of_sims, actual_ranks_of_sims)
+
+
+class TestLocalAdaptivityWithEmptyRank(TestCase):
+    """
+    Run these tests in parallel using MPI with 2 ranks.
+    Rank 0 has five simulations and rank 1 has none.
+    """
+
+    def setUp(self):
+        self._mpi = MPIHandler(MPI.COMM_WORLD)
+        self._global_ids = list(range(5)) if self._mpi.rank == 0 else []
+
+        self._configurator = MagicMock()
+        self._configurator.output_dir = MagicMock(return_value="output_dir")
+        self._configurator.adaptivity_history_param = MagicMock(return_value=0.1)
+        self._configurator.adaptivity_refining_constant = MagicMock(return_value=0.5)
+        self._configurator.adaptivity_coarsening_constant = MagicMock(return_value=0.3)
+        self._configurator.adaptivity_similarity_measure = MagicMock(return_value="L1")
+        self._configurator.adaptivity_mapping_configs = MagicMock(return_value=[])
+
+    def _create_adaptivity_controller(self):
+        sim_cls = create_simulation_class(
+            MagicMock(), MicroSimulation, __file__, 1, None
+        )
+
+        container = SimulationContainer(self._mpi)
+        container.initialize(
+            5,
+            len(self._global_ids),
+            self._global_ids,
+            [np.zeros(3) for _ in self._global_ids],
+        )
+        for lid, gid in enumerate(container.local_gids):
+            container[lid] = sim_cls(gid)
+
+        return LocalAdaptivityCalculator(
+            self._configurator,
+            sim_container=container,
+            profiler=MagicMock(),
+            base_logger=MagicMock(),
+            mpi=self._mpi,
+            micro_problem_cls=sim_cls,
+            model_manager=ModelManager(),
+        )
+
+    def test_compute(self):
+        """
+        Test that local adaptivity is computed if one rank has no simulations.
+        """
+        adaptivity_controller = self._create_adaptivity_controller()
+        adaptivity_controller._data_names = ["data1"]
+        adaptivity_controller._micro_data_names = ["data1"]
+
+        data = [1.0, 1.0, 1.0, 5.0, 5.0] if self._mpi.rank == 0 else []
+        adaptivity_controller.update_buffers(
+            {"data1": data}, None, invert=True, alloc=True
+        )
+        adaptivity_controller.compute(1.0)
+
+        # The maximum similarity distance is global, so the empty rank also gets it
+        self.assertAlmostEqual(4.0, adaptivity_controller._max_similarity_dist)
+
+        if self._mpi.rank == 0:
+            self.assertListEqual([2, 4], adaptivity_controller.get_active_lids())
+            self.assertDictEqual(
+                {0: 2, 1: 2, 3: 4}, adaptivity_controller.get_associated_map()
+            )
+        else:
+            self.assertListEqual([], adaptivity_controller.get_active_lids())
+            self.assertDictEqual({}, adaptivity_controller.get_associated_map())
+
+    def test_interpolate_output(self):
+        """
+        Test that the output of inactive simulations is interpolated if one rank has no simulations.
+        The empty rank does not interpolate, so the other rank must not wait for it.
+        """
+        self._configurator.interpolation_configs = MagicMock(
+            return_value=[{"type": "KNN", "id": "test", "k": 1}]
+        )
+        self._configurator.adaptivity_mapping_configs = MagicMock(
+            return_value=[
+                {"src_fields": ["in"], "dst_fields": ["out"], "interp_id": "test"}
+            ]
+        )
+        Interpolator._registered_configs.clear()
+        Interpolator.initialize(self._configurator, MagicMock(), self._mpi)
+
+        adaptivity_controller = self._create_adaptivity_controller()
+        micro_input = [{"in": float(gid)} for gid in self._global_ids]
+        micro_output = [{"out": 10.0 * gid} for gid in self._global_ids]
+
+        if self._mpi.rank == 0:
+            # Simulation 4 is associated to 0, but the input of 3 is the closest
+            adaptivity_controller._is_sim_active = np.array(
+                [True, True, True, True, False]
+            )
+            adaptivity_controller._sim_is_associated_to = {4: 0}
+            micro_output[4] = None
+
+        output = adaptivity_controller.get_full_field_micro_output(
+            micro_input, micro_output
+        )
+
+        if self._mpi.rank == 0:
+            self.assertListEqual(
+                [0.0, 10.0, 20.0, 30.0, 30.0], [out["out"] for out in output]
+            )
+        else:
+            self.assertListEqual([], output)

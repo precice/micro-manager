@@ -133,6 +133,10 @@ class CrashHandler:
             return
 
         interp = Interpolator.get_instance(self._interp_id)
+        # A rank without micro simulations has nothing to interpolate
+        if self._sim_container.empty() and interp.is_local():
+            return
+
         support_lids: List[int] = [
             lid
             for lid in selected_lids
