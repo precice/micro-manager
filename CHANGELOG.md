@@ -2,6 +2,7 @@
 
 ## latest
 
+- Fixed the default domain decomposition for 2D domains, so that they can be run in serial without setting `decomposition`. [#336](https://github.com/precice/micro-manager/pull/336)
 - Fixed the growth factor of the non-uniform domain decomposition for the axes after one with a minimum access region size. [#331](https://github.com/precice/micro-manager/pull/331)
 - Fixed micro sim initialization with dict having more than one key and handling of time window size when reading data. [#327](https://github.com/precice/micro-manager/pull/327)
 

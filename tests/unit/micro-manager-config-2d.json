@@ -1,0 +1,18 @@
+{
+  "participant_name": "Micro-Manager",
+  "precice_config_file_path": "dummy-config.xml",
+  "interfaces": [
+    {
+      "mesh_name": "Macro-Mesh",
+      "read_data": [{ "name": "Macro-Scalar-Data" }],
+      "write_data": [{ "name": "Micro-Scalar-Data" }]
+    }
+  ],
+  "micro_manager": {
+    "micro_file_names": ["test_micro_manager"],
+    "simulation_params": {
+      "micro_dt": 0.1,
+      "macro_domain_bounds": [0.0, 1.0, 0.0, 0.5]
+    }
+  }
+}

@@ -4,6 +4,7 @@ from unittest.mock import MagicMock
 import numpy as np
 
 import micro_manager
+from micro_manager.domain_decomposition import create_domain_decomposer
 from micro_manager.simulation_container import SimulationContainer
 
 
@@ -176,6 +177,21 @@ class TestFunctionCalls(TestCase):
             config.write_data_names(),
             ["Micro-Output", "Rank-Of-Sim", "Model-Resolution"],
         )
+
+    def test_2d_domain_without_decomposition(self):
+        """
+        Test that a 2D domain can be used in serial without setting the decomposition.
+        """
+        config = micro_manager.Config("micro-manager-config-2d.json")
+        config.set_logger(MagicMock())
+        config.read_json_micro_manager()
+        mpi = MagicMock()
+        mpi.is_parallel.return_value = False
+
+        decomposer = create_domain_decomposer(config, mpi, MagicMock())
+
+        self.assertListEqual(config.ranks_per_axis(), [1, 1])
+        self.assertListEqual(decomposer.get_mesh_bounds(), [0.0, 1.0, 0.0, 0.5])
 
 
 if __name__ == "__main__":
