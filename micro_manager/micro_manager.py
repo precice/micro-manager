@@ -199,7 +199,7 @@ class MicroManagerCoupling(MicroManager):
         """
         Initialize the Micro Manager by performing the following tasks:
         - Decompose the domain if the Micro Manager is executed in parallel.
-        - Initialize preCICE.
+        - Load the micro simulation classes before initializing preCICE.
         - Gets the macro mesh information from preCICE.
         - Create all micro simulation objects and initialize them if an initialize() method is available.
         - If required, write initial data to preCICE.
@@ -213,6 +213,22 @@ class MicroManagerCoupling(MicroManager):
             if not (self._config.enable_load_balancing() and self._mpi.is_parallel()):
                 access_region = domain_decomposer.get_mesh_bounds()
             self._coupling.set_access_region(access_region)
+
+        # Setup remote workers
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        worker_exec = os.path.join(base_dir, "tasking", "worker_main.py")
+        num_ranks = self._config.tasking_num_workers()
+        self._conn = spawn_local_workers(
+            worker_exec,
+            num_ranks,
+            self._config.tasking_backend(),
+            self._config.enable_tasking_slurm(),
+            self._config.mpi_impl(),
+            self._config.tasking_hostfile(),
+        )
+
+        # Report import errors before preCICE waits for the macro participant.
+        self._model_manager.load_models(self._config, num_ranks, self._conn)
 
         # initialize preCICE
         self._coupling.initialize()
@@ -266,21 +282,6 @@ class MicroManagerCoupling(MicroManager):
         # Setup for simulation crashes
         self._crash_handler.initialize(self._config)
 
-        # Setup remote workers
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        worker_exec = os.path.join(base_dir, "tasking", "worker_main.py")
-        num_ranks = self._config.tasking_num_workers()
-        self._conn = spawn_local_workers(
-            worker_exec,
-            num_ranks,
-            self._config.tasking_backend(),
-            self._config.enable_tasking_slurm(),
-            self._config.mpi_impl(),
-            self._config.tasking_hostfile(),
-        )
-
-        # load micro sim
-        self._model_manager.load_models(self._config, num_ranks, self._conn)
         micro_problem_cls = self._model_manager.get_cls_by_idx(0)
 
         if self._is_model_switching_on:
